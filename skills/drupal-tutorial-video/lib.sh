@@ -30,6 +30,16 @@ FONT_REGULAR="${CDIR}/assets/Montserrat-Regular.ttf"
 # Monospace font for command cards (installed via fonts-dejavu-core).
 FONT_MONO="${TUT_FONT_MONO:-/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf}"
 
+# Narration (speak.sh). TUT_TTS=elevenlabs (default) uses awaz; TUT_TTS=openai posts to any
+# OpenAI-compatible /audio/speech endpoint, e.g. Kokoro-FastAPI on localhost:8880 or OpenAI itself.
+# TUT_TTS_VOICE picks the voice (list them with ./speak.sh voices); unset uses the provider default.
+TTS="${TUT_TTS:-elevenlabs}"
+TTS_URL="${TUT_TTS_URL:-http://localhost:8880/v1}"
+TTS_MODEL="${TUT_TTS_MODEL:-kokoro}"
+TTS_KEY="${TUT_TTS_KEY:-${OPENAI_API_KEY:-none}}"
+TTS_VOICE="${TUT_TTS_VOICE:-}"
+TTS_SPEED="${TUT_TTS_SPEED:-1.0}"
+
 # Run a command string inside the ddev web container.
 cexec() { ddev exec bash -lc "$1"; }
 

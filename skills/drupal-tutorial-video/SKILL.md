@@ -1,6 +1,6 @@
 ---
 name: drupal-tutorial-video
-description: Use when recording a narrated screencast or video tutorial that shows how to set up or configure a Drupal module, capturing a ddev site in the browser with a visible mouse cursor, typed form input, ElevenLabs voice-over, and a caption bar, then muxing and concatenating the scenes into one MP4. Default format is 16:9 (1920×1080); pass TUT_FORMAT=vertical for 9:16 (1080×1920) Instagram Reels, YouTube Shorts, or TikTok.
+description: Use when recording a narrated screencast or video tutorial that shows how to set up or configure a Drupal module, capturing a ddev site in the browser with a visible mouse cursor, typed form input, ElevenLabs or OpenAI-compatible (e.g. Kokoro-FastAPI) voice-over, and a caption bar, then muxing and concatenating the scenes into one MP4. Default format is 16:9 (1920×1080); pass TUT_FORMAT=vertical for 9:16 (1080×1920) Instagram Reels, YouTube Shorts, or TikTok.
 ---
 
 # Drupal Tutorial Video
@@ -12,7 +12,8 @@ Records a narrated MP4 that shows how to set up a Drupal module. Default format 
 Shorts, TikTok). The skill reads
 the module to learn the real setup, writes a storyboard for approval, then records each step
 as a **beat** (one narration sentence + its action) with a visible cursor and
-character-by-character typing, generates ElevenLabs narration per beat, length-fits each beat
+character-by-character typing, generates narration per beat (ElevenLabs, or any
+OpenAI-compatible TTS server such as Kokoro-FastAPI), length-fits each beat
 so the words stay in sync with the picture, overlays a caption bar, and concatenates the
 beats into one video.
 
@@ -65,7 +66,19 @@ This recovers ~180px and makes 8 of 9 table columns visible.
 - **agent-browser** in the web container (preflight installs it there with `npm`; it drives
   Chromium over CDP on the container's localhost). See
   https://github.com/vercel-labs/agent-browser.
-- **awaz** (`npm i -g awaz`, https://github.com/ahmadawais/awaz), an ElevenLabs TTS wrapper.
+- **A text-to-speech provider**, picked with `TUT_TTS`. `speak.sh` wraps both, so the steps
+  below are the same either way:
+
+  | `TUT_TTS` | Provider | Settings |
+  |---|---|---|
+  | `elevenlabs` (default) | ElevenLabs via `awaz` (below) | `ELEVENLABS_API_KEY` |
+  | `openai` | Any OpenAI-compatible `/v1/audio/speech` server, e.g. [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) (free, local) or OpenAI | `TUT_TTS_URL` (default `http://localhost:8880/v1`), `TUT_TTS_MODEL` (default `kokoro`; `tts-1` or `gpt-4o-mini-tts` for OpenAI), `TUT_TTS_KEY` (falls back to `OPENAI_API_KEY`; Kokoro ignores it) |
+
+  Both take `TUT_TTS_VOICE` (unset = the provider default: ElevenLabs' first voice, Kokoro
+  `af_heart`, OpenAI `alloy`) and `TUT_TTS_SPEED` (default `1.0`). The `openai` provider needs
+  `curl` and `jq` on the host. Start Kokoro with
+  `docker run -d -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest` (amd64 and arm64).
+- **awaz** (ElevenLabs only; `npm i -g awaz`, https://github.com/ahmadawais/awaz), an ElevenLabs TTS wrapper.
   Needs `ELEVENLABS_API_KEY` in the environment (NOT `@elevenlabs/cli`, which has no TTS).
   The key must have the **Text to Speech** and **Voices (read)** permissions. TTS lives behind
   the `speak` subcommand: `awaz speak --voice-id <id> --no-play -o out.mp3 "text"`. The
@@ -100,12 +113,13 @@ Run every script **from the ddev project root**, with `export TUT_SLUG=<tutorial
 
 | Script | Runs on | Purpose |
 |---|---|---|
-| `preflight.sh` | host | Check + set up ddev, container packages, agent-browser, awaz, Montserrat; create the build dir and copy the container helpers |
+| `preflight.sh` | host | Check + set up ddev, container packages, agent-browser, the TTS provider (awaz or the OpenAI-compatible server), Montserrat; create the build dir and copy the container helpers |
 | `session.sh start\|stop [url]` | host | Bring up Xvfb `:99`, kiosk Chromium with remote debugging, wait for CDP; stop tears it down |
 | `record-beat.sh start\|stop <NN>` | host | Start/stop the x11grab capture for beat `NN` |
 | `record-slide.sh <NN> [secs]` | host | Record a concept/intro **slide** beat (local HTML at `TUT_SLIDES_URL`), short capture |
 | `ui.sh <verb> ...` | host | The browser-action driver: find an element (`name`/`nth`/`link`/`any`/`sel`/`text`), scroll it into view, move + click with the visible cursor, type, paste |
 | `hands.sh move\|click\|type64\|key\|hover ...` | container | The raw cursor and typing (called by `ui.sh` via `ddev exec`); `type64` = base64 in, decoded in-container so metacharacters survive |
+| `speak.sh voices` / `speak.sh <NN> "<sentence>"` | host | List voices, or generate `audio/NN.mp3` for a beat with the `TUT_TTS` provider and `TUT_TTS_VOICE` |
 | `make-card.sh <NN> <seconds> <command-text>` | host | Render a command card into `beats/NN.mp4` |
 | `trim.sh <NN> head\|tail <secs>` | host | Trim an over-long capture, keeping `beats/NN.orig.mp4` |
 | `check-beat.sh <NN>` | host | Sanity-check one beat: duration, a still frame, stub/overlong flags |
@@ -138,7 +152,7 @@ Everything lives under the ddev mount so host and container share one filesystem
   beats/NN.mp4             # raw silent capture for beat NN (or command card)
   beats/NN.orig.mp4        # untouched capture kept by trim.sh
   beats/NN.pretrim.mp4     # untouched capture kept by deadair.sh
-  audio/NN.mp3             # narration for beat NN, from awaz (faded)
+  audio/NN.mp3             # narration for beat NN, from speak.sh (faded)
   audio/NN.orig.mp3        # untouched narration kept by fade-audio.sh
   final/NN.caption.txt     # caption bar text for beat NN (one line)
   final/beat-NN.mp4        # padded + muxed + captioned
@@ -267,8 +281,9 @@ Create a todo per step.
    sentence + one action so the narration cannot drift. **Get the user's approval before
    recording.**
 
-5. **Pick a voice.** Run `awaz voices`, present the options with their names and ids, and
-   ask the user which voice to use. Remember the chosen **voice id** for `--voice-id`.
+5. **Pick a voice.** Run `./speak.sh voices`, present the options, and ask the user which voice
+   to use. If they pick one, `export TUT_TTS_VOICE=<voice id>`; if they have no preference, leave
+   it unset and the provider default is used.
 
 6. **Start the session.** `./session.sh start "<site-url>"`. This opens the kiosk browser on
    `:99` inside the container.
@@ -302,18 +317,21 @@ Create a todo per step.
    depend on checkbox state persisting across a client-side filter change, re-recording one in
    isolation loses that state.
 
-8. **Generate narration.** For each beat, generate its one-sentence voice-over with the `speak`
-   subcommand (the top-level `-v` is `--version` and writes no file; `--no-play` is required
-   headless):
+8. **Generate narration.** For each beat, generate its one-sentence voice-over:
    ```
-   awaz speak --voice-id <voice-id> --no-play -o .tutorial-build/<slug>/audio/NN.mp3 "<beat narration sentence>"
+   ./speak.sh NN "<beat narration sentence>"
    ```
-   Optional flags: `--speed 0.5-2.0`, `--stability 0-1`, `--style 0-1`, `--model-id <id>`.
+   It writes `audio/NN.mp3` with the `TUT_TTS` provider and `TUT_TTS_VOICE`, and fails loudly if
+   the result is not audio. Set `TUT_TTS_SPEED` (0.5-2.0) to change the pace. For ElevenLabs-only
+   tuning (`--stability`, `--style`, `--model-id`), call awaz directly:
+   `awaz speak --voice-id <id> --no-play -o .tutorial-build/<slug>/audio/NN.mp3 "<sentence>"`.
 
 9. **Post-production on the raw material (before finishing).** Two passes must run before
    `finish-beat.sh` muxes and pads (see "Post-production: dead air and audio"):
    - **Fade narration tails:** `ddev exec bash $CDIR/fade-audio.sh`. ElevenLabs ends each line
-     mid-sound, so unfaded audio clips audibly against the padded silence.
+     mid-sound, so unfaded audio clips audibly against the padded silence. Kokoro already ends
+     near silence, but run it for every provider: it also adds the trailing silence `audit.sh`
+     expects.
    - **Trim trailing dead air:** `ddev exec bash $CDIR/audit.sh` to see which beats run long, then
      `ddev exec bash $CDIR/deadair.sh dry` and `... apply` (it verifies each cut and reverts bad
      ones). Use `./trim.sh NN head|tail <secs>` for beats deadair leaves alone (a blinking cursor
@@ -518,6 +536,8 @@ General lessons for recording a Drupal admin UI in a headless browser:
 | Mistake | Fix |
 |---|---|
 | Using `@elevenlabs/cli` for narration | It has no TTS. Use `awaz` (`npm i -g awaz`). |
+| `TUT_TTS=openai` and nothing answers | Start Kokoro-FastAPI (`docker run -d -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest`) and keep `/v1` at the end of `TUT_TTS_URL`. |
+| `speak.sh` fails with a 4xx on `openai` | Usually a voice the server does not have. Check `./speak.sh voices`; Kokoro names look like `af_heart`, OpenAI's like `alloy`. |
 | agent-browser doing the click | CDP clicks are invisible in the recording. Click with `hands.sh`; use agent-browser only to find the element. |
 | Recording a terminal | Terminal commands are command cards, not screen recordings. |
 | Intro on the generic drupal.org site | The intro shows the module's own project page, `drupal.org/project/<machine_name>`. |
@@ -542,7 +562,7 @@ General lessons for recording a Drupal admin UI in a headless browser:
 | Believing a `<select>` can't be recorded | It records fine; it is invisible to the DOM, not the screen. Drive by type-ahead. |
 | Installing a module set with no admin UI | List the routes later scenes need and check each resolves; the UI may be a separate submodule (e.g. `eca_ui`). |
 | `composer require` fails on a git-checkout contrib | The package has unpushed local commits. Bundle it, check out the locked ref, then require. |
-| Narration tail sounds clipped | ElevenLabs has no decay; run `fade-audio.sh` before finishing. |
+| Narration tail sounds clipped | The TTS output has no decay; run `fade-audio.sh` before finishing. |
 | Trimming dead air without verifying | `freezedetect -58dB` cuts clicks. Use `-75dB` and psnr-verify the end frame (`deadair.sh`). |
 | Numbering beats 1,2,3 with no gaps | Reorders arrive after recording and there is no room to insert. Number in 10s, or swap adjacent beats. |
 | Hardcoding the scene-final beat list | Reordering leaves the pause on the wrong beat. Derive it (`scene-final.txt` / `beats.json`). |
