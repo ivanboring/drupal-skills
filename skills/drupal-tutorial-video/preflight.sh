@@ -77,23 +77,40 @@ cexec "command -v agent-browser >/dev/null 2>&1" >/dev/null 2>&1 \
   || die "agent-browser missing in the web container (needs Node/npm there)"
 ok "agent-browser present in the container"
 
-if ! command -v awaz >/dev/null; then
-  if command -v npm >/dev/null; then
-    info "installing awaz (npm i -g awaz)"
-    npm i -g awaz
-  else
-    die "awaz not found and npm (Node.js) is not installed. Install Node.js (https://nodejs.org) then: npm i -g awaz"
-  fi
-fi
-ok "awaz present"
-if [ -z "${ELEVENLABS_API_KEY:-}" ]; then
-  KEYFILE="${ELEVENLABS_KEY_FILE:-$HOME/.config/elevenlabs/key}"
-  if [ -f "$KEYFILE" ]; then
-    warn "ELEVENLABS_API_KEY is not set, but a key file exists at $KEYFILE. Export it before recording: export ELEVENLABS_API_KEY=\"\$(cat $KEYFILE)\""
-  else
-    warn "ELEVENLABS_API_KEY is not set. awaz reads it at narration time (step 8), so export it before recording or you get all the way there and fail. A standard spot is ~/.config/elevenlabs/key, then: export ELEVENLABS_API_KEY=\"\$(cat ~/.config/elevenlabs/key)\". The key needs the Text to Speech and Voices (read) permissions, or awaz fails with missing_permissions."
-  fi
-fi
+case "$TTS" in
+  elevenlabs)
+    if ! command -v awaz >/dev/null; then
+      if command -v npm >/dev/null; then
+        info "installing awaz (npm i -g awaz)"
+        npm i -g awaz
+      else
+        die "awaz not found and npm (Node.js) is not installed. Install Node.js (https://nodejs.org) then: npm i -g awaz"
+      fi
+    fi
+    ok "awaz present"
+    if [ -z "${ELEVENLABS_API_KEY:-}" ]; then
+      KEYFILE="${ELEVENLABS_KEY_FILE:-$HOME/.config/elevenlabs/key}"
+      if [ -f "$KEYFILE" ]; then
+        warn "ELEVENLABS_API_KEY is not set, but a key file exists at $KEYFILE. Export it before recording: export ELEVENLABS_API_KEY=\"\$(cat $KEYFILE)\""
+      else
+        warn "ELEVENLABS_API_KEY is not set. awaz reads it at narration time (step 8), so export it before recording or you get all the way there and fail. A standard spot is ~/.config/elevenlabs/key, then: export ELEVENLABS_API_KEY=\"\$(cat ~/.config/elevenlabs/key)\". The key needs the Text to Speech and Voices (read) permissions, or awaz fails with missing_permissions."
+      fi
+    fi
+    ;;
+  openai)
+    for t in curl jq; do
+      command -v "$t" >/dev/null || die "$t is required on the host for TUT_TTS=openai"
+    done
+    # Kokoro-FastAPI answers /audio/voices; OpenAI answers /models.
+    if curl -fsS -m 5 -H "Authorization: Bearer $TTS_KEY" "$TTS_URL/audio/voices" >/dev/null 2>&1 \
+       || curl -fsS -m 5 -H "Authorization: Bearer $TTS_KEY" "$TTS_URL/models" >/dev/null 2>&1; then
+      ok "TTS server reachable at $TTS_URL (model $TTS_MODEL)"
+    else
+      die "no OpenAI-compatible TTS server at $TTS_URL. Start Kokoro-FastAPI (docker run -d -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest), or set TUT_TTS_URL (it must end in /v1) and TUT_TTS_KEY"
+    fi
+    ;;
+  *) die "TUT_TTS must be 'elevenlabs' or 'openai'" ;;
+esac
 
 # 5. Montserrat font (variable font from Google Fonts; drawtext renders the default instance).
 if [ ! -f "$HDIR/assets/Montserrat-Regular.ttf" ]; then

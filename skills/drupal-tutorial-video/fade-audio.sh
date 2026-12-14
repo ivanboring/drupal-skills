@@ -3,9 +3,9 @@
 # into the build dir. Invoke with:
 #   ddev exec bash /var/www/html/.tutorial-build/<slug>/fade-audio.sh
 #
-# ElevenLabs (via awaz) ends each line mid-sound: the last 150ms measures at -16..-29 dB, not
-# silence (~-90 dB), so the narration stops abruptly against the padded silence and sounds
-# clipped. Fade the last 120ms and append real silence. Always derive from an untouched .orig so
+# TTS engines end each line mid-sound (with ElevenLabs via awaz, the last 150ms measures at
+# -16..-29 dB, not silence at ~-90 dB), so the narration stops abruptly against the padded
+# silence and sounds clipped. Fade the last 120ms and append real silence. Always derive from an untouched .orig so
 # re-running can never double-fade. Verify afterwards with volumedetect over the final 150ms; it
 # should read about -91 dB.
 set -uo pipefail
